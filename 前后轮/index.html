@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI 对话日志可视化预览工具 (Markdown版)</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- 引入 Marked.js 用于 Markdown 解析 -->
+    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+    <style>
+        /* 自定义滚动条 */
+        ::-webkit-scrollbar {
+            width: 8px;
+            height: 8px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #f1f1f1;
+            border-radius: 4px;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #c1c1c1;
+            border-radius: 4px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #a8a8a8;
+        }
+        
+        .chat-container {
+            background-color: #f3f4f6;
+            background-image: radial-gradient(#e5e7eb 1px, transparent 1px);
+            background-size: 20px 20px;
+        }
+
+        /* 核心：Markdown 内容样式增强，确保标题渲染可见 */
+        .markdown-body {
+            line-height: 1.6;
+            word-wrap: break-word;
+        }
+        .markdown-body h1, .markdown-body h2, .markdown-body h3, .markdown-body h4 {
+            font-weight: 800 !important;
+            margin-top: 1.25rem;
+            margin-bottom: 0.75rem;
+            display: block;
+            color: inherit;
+        }
+        .markdown-body h1 { font-size: 1.75rem; border-bottom: 2px solid rgba(0,0,0,0.1); padding-bottom: 0.3rem; }
+        .markdown-body h2 { font-size: 1.5rem; border-bottom: 1px solid rgba(0,0,0,0.05); padding-bottom: 0.2rem; }
+        .markdown-body h3 { font-size: 1.25rem; }
+        .markdown-body h4 { font-size: 1.1rem; }
+        
+        .markdown-body p { margin-bottom: 0.75rem; }
+        .markdown-body p:last-child { margin-bottom: 0; }
+        .markdown-body ul, .markdown-body ol { padding-left: 1.5rem; margin-bottom: 0.75rem; }
+        .markdown-body ul { list-style-type: disc; }
+        .markdown-body ol { list-style-type: decimal; }
+        .markdown-body blockquote { border-left: 4px solid #cbd5e1; color: #475569; padding: 0.5rem 1rem; margin-bottom: 0.75rem; background: rgba(0,0,0,0.02); }
+        .markdown-body code { background: rgba(0,0,0,0.08); padding: 0.1rem 0.3rem; border-radius: 4px; font-family: monospace; font-size: 90%; }
+        .markdown-body pre { background: #1e293b; color: #f8fafc; padding: 1rem; border-radius: 8px; overflow-x: auto; margin-bottom: 0.75rem; }
+        .markdown-body pre code { background: transparent; color: inherit; padding: 0; }
+
+        #imageModal {
+            transition: opacity 0.3s ease;
+        }
+    </style>
+</head>
+<body class="h-screen flex flex-row bg-gray-100 overflow-hidden font-sans text-gray-800">
+
+    <!-- 左侧输入区 -->
+    <div class="w-[30%] min-w-[350px] flex flex-col h-full bg-white border-r border-gray-200 shadow-lg z-10">
+        <div class="p-4 bg-blue-600 text-white flex justify-between items-center shadow-md">
+            <h1 class="text-lg font-bold flex items-center gap-2">
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                </svg>
+                数据解析器
+            </h1>
+        </div>
+        <div class="p-4 flex-1 flex flex-col gap-3">
+            <label class="text-sm font-semibold text-gray-600 flex items-center justify-between">
+                <span>数据源 (支持完整 Markdown)</span>
+                <span class="text-[10px] bg-green-100 text-green-700 px-2 py-0.5 rounded-full border border-green-200 uppercase font-bold text-xs">Ready</span>
+            </label>
+            <textarea id="rawDataInput" class="flex-1 w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 resize-none font-mono text-sm bg-gray-50 whitespace-pre overflow-y-auto" placeholder="请在这里粘贴拼接后的文本..."></textarea>
+            <button onclick="parseAndRender()" class="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-3 px-4 rounded-lg transition duration-200 flex justify-center items-center gap-2 shadow-md hover:shadow-lg active:scale-95">
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
+                    <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zM9.555 7.168A1 1 0 008 8v4a1 1 0 001.555.832l3-2a1 1 0 000-1.664l-3-2z" clip-rule="evenodd" />
+                </svg>
+                解析并预览对话
+            </button>
+        </div>
+    </div>
+
+    <!-- 右侧聊天区 -->
+    <div class="flex-1 h-full flex flex-col relative chat-container">
+        <!-- 头部栏 -->
+        <div class="bg-white/90 backdrop-blur border-b border-gray-200 p-4 sticky top-0 z-10 shadow-sm flex justify-between items-center">
+            <div>
+                <h2 class="font-bold text-gray-800 text-base md:text-lg">对话交互预览</h2>
+                <p class="text-xs text-gray-500" id="statsText">等待加载数据...</p>
+            </div>
+            <div class="flex gap-2">
+                 <button onclick="document.getElementById('chatFlow').scrollTo({top: 0, behavior: 'smooth'})" class="text-xs bg-gray-100 hover:bg-gray-200 border border-gray-300 px-3 py-1.5 rounded-md transition shadow-sm">回到顶部</button>
+            </div>
+        </div>
+
+        <!-- 聊天流 -->
+        <div id="chatFlow" class="flex-1 overflow-y-auto p-4 space-y-10 scroll-smooth pb-40">
+            <!-- 初始占位提示 -->
+            <div class="flex flex-col items-center justify-center h-full text-gray-400 opacity-60">
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-16 w-16 mb-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1" d="M8 10h.01M12 10h.01M16 10h.01M9 16H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-5l-5 5v-5z" />
+                </svg>
+                <p class="text-lg text-center px-4">请在左侧输入数据并点击解析<br><span class="text-sm font-normal">支持 ### 标题、列表、加粗等 Markdown 格式</span></p>
+            </div>
+        </div>
+    </div>
+
+    <!-- 图片放大模态框 -->
+    <div id="imageModal" class="fixed inset-0 bg-black/95 z-50 hidden flex items-center justify-center p-4 cursor-zoom-out" onclick="closeImage()">
+        <img id="modalImg" src="" class="max-w-full max-h-full object-contain rounded shadow-2xl" alt="大图预览">
+    </div>
+
+    <script>
+        // 配置 Marked.js，增强渲染稳定性
+        marked.setOptions({
+            breaks: true, 
+            gfm: true,
+            headerIds: false,
+            mangle: false,
+            sanitize: false
+        });
+
+        function parseAndRender() {
+            const rawText = document.getElementById('rawDataInput').value;
+            if (!rawText.trim()) {
+                document.getElementById('chatFlow').innerHTML = `
+                    <div class="flex flex-col items-center justify-center h-full text-gray-400 opacity-60">
+                        <p class="text-lg">请输入有效数据后再解析</p>
+                    </div>`;
+                return;
+            }
+
+            // 按照长横线分隔块
+            const blocks = rawText.split(/--------------------+/).map(b => b.trim()).filter(b => b.length > 0);
+            const chatFlow = document.getElementById('chatFlow');
+            chatFlow.innerHTML = ''; 
+
+            let validCount = 0;
+            let currentTurnId = null;
+
+            blocks.forEach((block, index) => {
+                const titleMatch = block.match(/【(.*?)】/);
+                const isCurrent = block.includes('★');
+                const timeMatch = block.match(/时间:\s*([^\n]*)/);
+                const contentMatch = block.match(/内容:\s*([\s\S]*?)(?=\n图片:|\n回复:|$)/);
+                const imgMatch = block.match(/图片:\s*([^\n]*)/);
+                const intentMatch = block.match(/场景\/意图:\s*([^\n]*)/);
+                
+                // 重点修复：回复内容的提取逻辑
+                let reply = '';
+                const replyStartTag = "回复:";
+                const intentStartTag = "场景/意图:";
+                
+                const replyStartIndex = block.indexOf(replyStartTag);
+                if (replyStartIndex !== -1) {
+                    // 获取从 "回复:" 之后到文档末尾的所有内容
+                    let potentialReply = block.substring(replyStartIndex + replyStartTag.length).trim();
+                    
+                    // 寻找最后一个出现的 "场景/意图:"，将其及其之后的内容切除
+                    const lastIntentIndex = potentialReply.lastIndexOf(intentStartTag);
+                    if (lastIntentIndex !== -1) {
+                        reply = potentialReply.substring(0, lastIntentIndex).trim();
+                    } else {
+                        reply = potentialReply;
+                    }
+                }
+
+                if (titleMatch && timeMatch) {
+                    validCount++;
+                    const title = titleMatch[1];
+                    const time = (timeMatch[1] || '').trim();
+                    const content = contentMatch ? contentMatch[1].trim() : '';
+                    const imgUrl = (imgMatch ? imgMatch[1] : 'nan').trim();
+                    const intent = intentMatch ? intentMatch[1].trim() : '';
+
+                    const domId = `turn-${index}`;
+                    if (isCurrent) currentTurnId = domId;
+
+                    chatFlow.appendChild(createChatPair(domId, title, time, content, imgUrl, reply, intent, isCurrent));
+                }
+            });
+
+            document.getElementById('statsText').innerText = `已解析 ${validCount} 轮对话记录`;
+
+            if (currentTurnId) {
+                setTimeout(() => {
+                    const el = document.getElementById(currentTurnId);
+                    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                }, 300);
+            }
+        }
+
+        function createChatPair(id, title, time, content, imgUrl, reply, intent, isCurrent) {
+            const container = document.createElement('div');
+            container.id = id;
+            container.className = `flex flex-col space-y-4 p-6 rounded-2xl transition-all duration-500 ${isCurrent ? 'bg-amber-50/80 border-2 border-amber-300 shadow-xl relative ring-4 ring-amber-100' : 'border border-transparent'}`;
+
+            // 用户侧渲染
+            let userBody = '';
+            if (content && content !== 'nan') {
+                userBody += `<div class="markdown-body">${marked.parse(content)}</div>`;
+            }
+            if (imgUrl !== 'nan' && imgUrl !== '') {
+                userBody += `<img src="${imgUrl}" onclick="openImage('${imgUrl}')" class="mt-3 max-w-[300px] max-h-[350px] rounded-lg border border-white shadow-md cursor-zoom-in hover:scale-[1.01] transition-transform object-cover bg-white">`;
+            }
+            if (!userBody) userBody = `<p class="italic opacity-40 text-sm">[无内容输入]</p>`;
+
+            const userHtml = `
+                <div class="flex justify-end items-start gap-3">
+                    <div class="max-w-[88%] flex flex-col items-end">
+                        <div class="flex items-center gap-2 mb-1.5 px-1">
+                            <span class="text-[10px] text-gray-400 font-mono tracking-tighter">${time}</span>
+                            <span class="text-xs font-bold text-gray-600">${title}</span>
+                        </div>
+                        <div class="bg-blue-600 text-white p-4 rounded-2xl rounded-tr-none shadow-md">
+                            ${userBody}
+                        </div>
+                    </div>
+                    <div class="w-10 h-10 rounded-full bg-blue-100 flex items-center justify-center border border-blue-200 text-blue-600 font-bold shrink-0 shadow-sm text-lg">U</div>
+                </div>
+            `;
+
+            // AI侧渲染 (确保 Markdown 渲染)
+            const aiBody = (reply && reply !== 'nan') 
+                ? `<div class="markdown-body">${marked.parse(reply)}</div>` 
+                : `<p class="italic text-gray-400">[未生成回复]</p>`;
+
+            const aiHtml = `
+                <div class="flex justify-start items-start gap-3">
+                    <div class="w-10 h-10 rounded-full bg-emerald-100 flex items-center justify-center border border-emerald-200 text-emerald-600 shrink-0 shadow-sm">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M10 2a8 8 0 100 16 8 8 0 000-16zM9.555 7.168A1 1 0 008 8v4a1 1 0 001.555.832l3-2a1 1 0 000-1.664l-3-2z" clip-rule="evenodd" /></svg>
+                    </div>
+                    <div class="max-w-[88%] flex flex-col items-start w-full">
+                        <div class="bg-white text-gray-800 p-5 rounded-2xl rounded-tl-none shadow-sm border border-gray-200 w-full overflow-hidden">
+                            ${aiBody}
+                        </div>
+                        ${(intent && intent !== 'nan') ? `
+                        <div class="mt-2.5 flex items-center gap-2 px-1">
+                            <span class="bg-gray-200/70 text-gray-600 text-[10px] px-2.5 py-1 rounded-md border border-gray-300 flex items-center gap-1 font-medium">
+                                <svg xmlns="http://www.w3.org/2000/svg" class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 7h.01M7 3h5c.512 0 1.024.195 1.414.586l7 7a2 2 0 010 2.828l-7 7a2 2 0 01-2.828 0l-7-7A1.994 1.994 0 013 12V7a4 4 0 014-4z" /></svg>
+                                ${intent}
+                            </span>
+                        </div>` : ''}
+                    </div>
+                </div>
+            `;
+
+            const currentTag = isCurrent ? `<div class="absolute -top-3.5 left-1/2 -translate-x-1/2 bg-amber-500 text-white text-[11px] font-black px-5 py-1 rounded-full shadow-lg uppercase tracking-widest z-10 border-2 border-white">★ CURRENT FOCUS ★</div>` : '';
+
+            container.innerHTML = currentTag + userHtml + aiHtml;
+            return container;
+        }
+
+        function openImage(url) {
+            const modal = document.getElementById('imageModal');
+            const modalImg = document.getElementById('modalImg');
+            modalImg.src = url;
+            modal.classList.remove('hidden');
+        }
+
+        function closeImage() {
+            document.getElementById('imageModal').classList.add('hidden');
+        }
+
+        // 初始化：保持输入框为空
+        document.addEventListener('DOMContentLoaded', () => {
+            document.getElementById('rawDataInput').value = "";
+        });
+    </script>
+</body>
+</html>
